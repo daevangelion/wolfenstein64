@@ -2,6 +2,7 @@
 
 #include <string.h>
 #include "wl_def.h"
+#include "n64_main.h"
 
 // Uncomment the following line, if you get destination out of bounds
 // assertion errors and want to ignore them during debugging
@@ -56,7 +57,12 @@ void VL_Wait(uint32_t ms)
     // Poll audio while waiting so that sound plays during fade outs during the intro.
     uint64_t start = get_ticks_ms();
     while (get_ticks_ms() - start < (uint64_t) ms)
+    {
+#ifdef HIRES
+        N64_ServicePresent();
+#endif
         SD_Poll();
+    }
 }
 
 void VL_WaitVBL(uint32_t a)
@@ -96,7 +102,12 @@ void VL_Shutdown (void)
 
 void VL_ClearScreen(uint8_t c)
 {
+#ifdef HIRES
+  VL_BackViewDrawn();
+  N64_WaitScreen(screenBuffer);
+#else
   N64_WaitPresent();
+#endif
   memset(screenBuffer->buffer, c, screenBuffer->height * screenBuffer->stride);
 }
 
@@ -115,12 +126,13 @@ void VL_SetVGAPlaneMode (void)
 
     resolution_t res = { .width = screenWidth, .height = screenHeight, .interlaced = INTERLACE_OFF, .overscan_margin = 0.05};
 #ifdef HIRES
-    // Three 512,000-byte display buffers and two 256,000-byte CI8 surfaces
-    // consume about 2 MiB before the sprite cache, game data, and audio.
     assertf(is_memory_expanded(), "HIRES=1 requires an Expansion Pak");
     res.interlaced = INTERLACE_HALF;  // 480i timings on NTSC, swap every field
+    const unsigned display_buffers = 2;
+#else
+    const unsigned display_buffers = 3;
 #endif
-    display_init(res, screenBits == 16 ? DEPTH_16_BPP : DEPTH_32_BPP, 3, GAMMA_NONE, FILTERS_RESAMPLE);
+    display_init(res, screenBits == 16 ? DEPTH_16_BPP : DEPTH_32_BPP, display_buffers, GAMMA_NONE, FILTERS_RESAMPLE);
 
     memcpy(UncachedUShortAddr(curpal), gamepal, sizeof gamepal);
 
@@ -143,6 +155,99 @@ void VL_SetVGAPlaneMode (void)
     for (i = 0; i < screenHeight; i++)
         ylookup[i] = i * bufferPitch;
 }
+
+#ifdef HIRES
+static struct { int x, y, w, h; } stale_view;
+static surface_t *copy_target;
+static volatile bool copy_busy;
+
+static void BackCopyDone(void *arg)
+{
+    copy_busy = false;
+}
+
+void VL_WaitBackCopy(surface_t *surface)
+{
+    if (surface == copy_target)
+        while (copy_busy)
+            ;
+}
+
+static surface_t *OtherCanvas(void)
+{
+    return screenBuffer == &storedScreen ? &screenGrab : &storedScreen;
+}
+
+static surface_t AsPairs(const surface_t *surface)
+{
+    return surface_make(surface->buffer, FMT_RGBA16, surface->width / 2,
+                        surface->height, surface->stride);
+}
+
+// With alpha compare off, RGBA16 COPY transfers all 16 bits unchanged.
+// Each "pixel" is a pair of CI8 indices, not a converted colour.
+static void CopyCanvasRect(const surface_t *src, int x, int y, int w, int h)
+{
+    if (w > 0 && h > 0)
+        rdpq_tex_blit(src, x / 2, y, &(rdpq_blitparms_t){
+            .s0 = x / 2, .t0 = y, .width = w / 2, .height = h
+        });
+}
+
+void VL_BeginBackFrame(bool allow_defer)
+{
+    if (N64_BeginBackFrame(allow_defer))
+    {
+        surface_t *next = OtherCanvas();
+        N64_WaitScreen(next);
+        const surface_t prev = AsPairs(screenBuffer), dest = AsPairs(next);
+        const int x = viewscreenx, y = viewscreeny;
+        const int right = x + viewwidth, bottom = y + viewheight;
+        assert(((x | viewwidth) & 7) == 0);  // Four RGBA16 pixels per COPY group.
+        copy_target = next;
+        copy_busy = true;
+        if (x || y || right != screenWidth || bottom != screenHeight)
+        {
+            rdpq_attach(&dest, NULL);
+            rdpq_set_mode_copy(false);
+            CopyCanvasRect(&prev, 0, 0, screenWidth, y);
+            CopyCanvasRect(&prev, 0, y, x, viewheight);
+            CopyCanvasRect(&prev, right, y, screenWidth - right, viewheight);
+            CopyCanvasRect(&prev, 0, bottom, screenWidth, screenHeight - bottom);
+            rdpq_detach_cb(BackCopyDone, NULL);
+        }
+        else
+        {
+            // Even without a HUD copy, finish the previous view before its
+            // sprite cache can be reused.
+            rdpq_sync_full(BackCopyDone, NULL);
+            rspq_flush();
+        }
+        screenBuffer = next;
+        stale_view = (typeof(stale_view)){ x, y, viewwidth, viewheight };
+    }
+    N64_ServicePresent();
+}
+
+void VL_BackViewDrawn(void)
+{
+    stale_view.w = 0;
+}
+
+void VL_CompleteBackView(void)
+{
+    if (!stale_view.w)
+        return;
+    // A single-canvas grab or present before a new view (e.g. death cam)
+    // needs the previous view as well as the persistent UI strips.
+    const surface_t prev = AsPairs(OtherCanvas()), dest = AsPairs(screenBuffer);
+    rdpq_attach(&dest, NULL);
+    rdpq_set_mode_copy(false);
+    CopyCanvasRect(&prev, stale_view.x, stale_view.y, stale_view.w, stale_view.h);
+    rdpq_detach_wait();
+    VL_BackViewDrawn();
+}
+#endif
 
 /*
 =============================================================================
@@ -211,7 +316,9 @@ void VL_FillPalette (int red, int green, int blue)
 
 void VL_SetPalette (const uint16_t *palette, bool forceupdate)
 {
+#ifndef HIRES
     N64_WaitPresent();
+#endif
     memcpy(UncachedUShortAddr(curpal), palette, sizeof curpal);
     if (forceupdate)
         VW_UpdateScreen();
@@ -355,7 +462,11 @@ void VL_FadeIn (int start, int end, uint16_t *palette, int steps)
 
 byte *VL_LockSurface(surface_t *surface)
 {
+#ifdef HIRES
+  N64_WaitScreen(surface);
+#else
   N64_WaitPresent();
+#endif
   return surface->buffer;
 }
 
@@ -676,7 +787,14 @@ void VL_MemToScreenScaledCoord2 (byte *source, int origwidth, int origheight, in
 
 surface_t *VL_GrabScreen(void)
 {
+#ifdef HIRES
+    VL_CompleteBackView();
+    // The second canvas doubles as the fade snapshot once rendering drains.
+    surface_t *grab = OtherCanvas();
+#else
+    surface_t *grab = &screenGrab;
+#endif
     N64_WaitPresent();
-    memcpy(screenGrab.buffer, screenBuffer->buffer, screenBuffer->height * screenBuffer->stride);
-    return &screenGrab;
+    memcpy(grab->buffer, screenBuffer->buffer, screenBuffer->height * screenBuffer->stride);
+    return grab;
 }

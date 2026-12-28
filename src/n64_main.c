@@ -139,6 +139,9 @@ void N64_SaveConfig(void)
 
 static uint32_t pace_lastentry, pace_lastexit, pace_audio, pace_idle, pace_average;
 static uint32_t pace_idlestart, pace_idleaudio;
+#ifdef HIRES
+static uint32_t pace_idle_submit;
+#endif
 static int pace_fastframes;
 static bool pace_halfrate;
 
@@ -151,11 +154,18 @@ void N64_BeginIdle(void)
 {
     pace_idlestart = TICKS_READ();
     pace_idleaudio = pace_audio;
+#ifdef HIRES
+    pace_idle_submit = 0;
+#endif
 }
 
 void N64_EndIdle(void)
 {
-    pace_idle += TICKS_READ() - pace_idlestart;
+    uint32_t elapsed = TICKS_READ() - pace_idlestart;
+#ifdef HIRES
+    elapsed -= MIN(elapsed, pace_idle_submit);
+#endif
+    pace_idle += elapsed;
     pace_audio = pace_idleaudio;
 }
 
@@ -217,6 +227,124 @@ static void WaitBlit(void)
         ;
 }
 
+static void BlitToDisplay(surface_t *cur, surface_t *source, uint16_t *palette)
+{
+    rdpq_attach_clear(cur, NULL);
+    rdpq_set_mode_copy(false);
+    rdpq_mode_tlut(TLUT_RGBA16);
+    rdpq_tex_upload_tlut(palette, 0, 256);
+    rdpq_tex_blit(source, 0, 0, NULL);
+#ifdef SHOWFPS
+    rdpq_text_printf(NULL, FONT_BUILTIN_DEBUG_MONO, 16, 20, "FPS: %f", display_get_fps());
+#endif
+}
+
+#ifdef HIRES
+// Keep at most one view waiting for a front buffer and one blit in flight.
+// Each job owns a palette snapshot until the display callback completes.
+static surface_t *pending_source, *blit_source;
+static uint16_t blit_palettes[2][256] __attribute__((aligned(16)));
+static unsigned pending_palette, next_palette;
+static bool defer_view, last_was_view;
+
+static void SubmitPending(bool wait)
+{
+    if (!pending_source)
+        return;
+    if (wait)
+        WaitBlit();
+    else if (presentbusy || N64_ViewActive())
+        return;
+
+    surface_t *cur = display_try_get();
+    if (!cur)
+    {
+        if (!wait)
+            return;
+        cur = display_get();
+    }
+
+    const uint32_t start = !wait ? TICKS_READ() : 0;
+    BlitToDisplay(cur, pending_source, UncachedUShortAddr(blit_palettes[pending_palette]));
+    blit_source = pending_source;
+    pending_source = NULL;
+    presentbusy = true;
+    rdpq_detach_cb(PresentDone, cur);
+    if (!wait)
+        pace_idle_submit += TICKS_READ() - start;
+}
+
+void N64_ServicePresent(void)
+{
+    SubmitPending(false);
+}
+
+void N64_WaitScreen(surface_t *surface)
+{
+    if (surface == screenBuffer)
+        N64_ViewFinish();
+    VL_WaitBackCopy(surface);
+    if (pending_source == surface)
+        SubmitPending(true);
+    if (blit_source == surface)
+        WaitBlit();
+    N64_ServicePresent();
+}
+
+void N64_WaitPresent(void)
+{
+    N64_ViewFinish();
+    VL_WaitBackCopy(screenBuffer);
+    SubmitPending(true);
+    WaitBlit();
+}
+
+bool N64_BeginBackFrame(bool allow_defer)
+{
+    defer_view = allow_defer;
+    return allow_defer && last_was_view;
+}
+
+void N64_EndBackFrame(void)
+{
+    defer_view = false;
+}
+
+static void QueuePresent(surface_t *surface, bool defer)
+{
+    PaceFrame();
+    N64_ViewDetach();
+    SubmitPending(true);  // The older view goes first even if this one is ready.
+
+    pending_source = surface;
+    pending_palette = next_palette;
+    next_palette ^= 1;
+    memcpy(UncachedUShortAddr(blit_palettes[pending_palette]), UncachedUShortAddr(curpal), sizeof curpal);
+    SubmitPending(!defer);
+    pace_lastexit = TICKS_READ();
+}
+
+void Present(surface_t *surface)
+{
+    if (surface == screenBuffer)
+        VL_CompleteBackView();
+    last_was_view = defer_view = false;
+    QueuePresent(surface, false);
+}
+
+void N64_PresentView(surface_t *surface)
+{
+    if (!defer_view)
+    {
+        Present(surface);
+        return;
+    }
+    last_was_view = true;
+    QueuePresent(surface, true);
+}
+
+#else
+
 void N64_WaitPresent(void)
 {
     WaitBlit();
@@ -234,18 +362,12 @@ void Present(surface_t *surface)
     N64_ViewDetach();
 #endif
     surface_t *cur = display_get();
-    rdpq_attach_clear(cur, NULL);
-    rdpq_set_mode_copy(false);
-    rdpq_mode_tlut(TLUT_RGBA16);
-    rdpq_tex_upload_tlut(UncachedUShortAddr(curpal), 0, 256);
-    rdpq_tex_blit(surface, 0, 0, NULL);
-#ifdef SHOWFPS
-    rdpq_text_printf(NULL, FONT_BUILTIN_DEBUG_MONO, 16, 20, "FPS: %f", display_get_fps());
-#endif
+    BlitToDisplay(cur, surface, UncachedUShortAddr(curpal));
     presentbusy = true;
     rdpq_detach_cb(PresentDone, cur);
     pace_lastexit = TICKS_READ();
 }
+#endif
 
 #define BUFSIZE 4096
 

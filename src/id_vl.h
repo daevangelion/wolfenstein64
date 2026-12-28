@@ -48,6 +48,12 @@ void VL_Wait(uint32_t ms);
 void VL_WaitVBL(uint32_t a);
 
 void VL_ClearScreen(uint8_t c);
+#ifdef HIRES
+void VL_BeginBackFrame(bool allow_defer);
+void VL_BackViewDrawn(void);
+void VL_CompleteBackView(void);
+void VL_WaitBackCopy(surface_t *surface);
+#endif
 
 void VL_DePlaneVGA (byte *source, int width, int height);
 void VL_SetVGAPlaneMode (void);

@@ -903,7 +903,12 @@ static void DrawWallsRdp (void)
         wallruns[i] = (wallrun_t) { page, start, x - 1 };
     }
 
+#ifdef HIRES
+    N64_WaitScreen(screenBuffer);
+    VL_BackViewDrawn();
+#else
     N64_WaitPresent();
+#endif
     N64_ViewFill(vgaCeiling[gamestate.episode * 10 + gamestate.mapon], 0x19);
     const byte *loaded = NULL;
     for (int i = 0; i < nruns; ++i)
@@ -1977,7 +1982,11 @@ void ThreeDRefresh (void)
             US_Print(" fps");
         }
 #endif
+#ifdef HIRES
+        N64_PresentView(screenBuffer);
+#else
         VW_UpdateScreen ();
+#endif
     }
 
 #ifndef REMDEBUG

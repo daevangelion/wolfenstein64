@@ -1,6 +1,7 @@
 // WL_PLAY.C
 
 #include "wl_def.h"
+#include "n64_main.h"
 
 
 #include "wl_cloudsky.h"
@@ -1233,6 +1234,10 @@ void PlayLoop (void)
     {
         PollControls ();
 
+#ifdef HIRES
+        // Gameplay may update the status bar before drawing the next view.
+        VL_BeginBackFrame(!fizzlein && !screenfaded);
+#endif
 //
 // actor thinking
 //
@@ -1247,6 +1252,9 @@ void PlayLoop (void)
         UpdatePaletteShifts ();
 
         ThreeDRefresh ();
+#ifdef HIRES
+        N64_EndBackFrame();
+#endif
 
         SD_Poll();
 
