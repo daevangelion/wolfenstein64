@@ -2112,7 +2112,7 @@ CP_ChangeView (int blank)
 void
 DrawChangeView (int view)
 {
-    if(view != 21) VWB_Bar (0, screenHeight - 40, 320, 40, bordercol);
+    if(view != 21) VWB_Bar (0, screenHeight / UI_SCALE - STATUSLINES, 320, STATUSLINES, bordercol);
 
 #ifdef JAPAN
     VWB_DrawPic (0,0,S_CHANGEPIC);
@@ -2121,7 +2121,7 @@ DrawChangeView (int view)
 #else
     ShowViewSize (view);
 
-    PrintY = screenHeight - 39;
+    PrintY = screenHeight / UI_SCALE - (STATUSLINES - 1);
     WindowX = 0;
     WindowY = 320;                                  // TODO: Check this!
     SETFONTCOLOR (HIGHLIGHT, BKGDCOLOR);

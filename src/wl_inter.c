@@ -144,7 +144,7 @@ Victory (void)
     StartCPMusic (URAHERO_MUS);
     ClearSplitVWB ();
 
-    VWB_Bar (0, 0, 320, screenHeight - STATUSLINES + 1, VIEWCOLOR);
+    VWB_Bar (0, 0, 320, screenHeight / UI_SCALE - STATUSLINES + 1, VIEWCOLOR);
     if (bordercol != VIEWCOLOR)
         DrawStatusBorder (VIEWCOLOR);
 
@@ -529,7 +529,7 @@ LevelCompleted (void)
     };
 
     ClearSplitVWB ();           // set up for double buffering in split screen
-    VWB_Bar (0, 0, 320, screenHeight - STATUSLINES + 1, VIEWCOLOR);
+    VWB_Bar (0, 0, 320, screenHeight / UI_SCALE - STATUSLINES + 1, VIEWCOLOR);
 
     if (bordercol != VIEWCOLOR)
         DrawStatusBorder (VIEWCOLOR);
@@ -914,14 +914,14 @@ PreloadUpdate (unsigned current, unsigned total)
 {
     unsigned w = WindowW -  10;
 
-    VWB_BarScaledCoord (WindowX +  5, WindowY + WindowH -  3,
+    VWB_Bar (WindowX +  5, WindowY + WindowH -  3,
         w,  2, BLACK);
     w = ((int32_t) w * current) / total;
     if (w)
     {
-        VWB_BarScaledCoord (WindowX +  5, WindowY + WindowH -  3,
+        VWB_Bar (WindowX +  5, WindowY + WindowH -  3,
             w,  2, 0x37);       //SECONDCOLOR);
-        VWB_BarScaledCoord (WindowX +  5, WindowY + WindowH -  3,
+        VWB_Bar (WindowX +  5, WindowY + WindowH -  3,
             w -  1,  1, 0x32);
 
     }
@@ -941,12 +941,12 @@ PreloadGraphics (void)
     DrawLevel ();
     ClearSplitVWB ();           // set up for double buffering in split screen
 
-    VWB_BarScaledCoord (0, 0, screenWidth, screenHeight -  (STATUSLINES - 1), bordercol);
-    VWB_DrawPicScaledCoord (((screenWidth-224)/16) * 8,
-        (screenHeight-(STATUSLINES+48))/2, GETPSYCHEDPIC);
+    const int sw = screenWidth / UI_SCALE, sh = screenHeight / UI_SCALE;
+    VWB_Bar (0, 0, sw, sh - (STATUSLINES - 1), bordercol);
+    VWB_DrawPic ((sw - 224)/2, (sh - (STATUSLINES + 48))/2, GETPSYCHEDPIC);
 
-    WindowX = (screenWidth - 224)/2;
-    WindowY = (screenHeight - (STATUSLINES+48))/2;
+    WindowX = (sw - 224)/2;
+    WindowY = (sh - (STATUSLINES+48))/2;
     WindowW =  28 * 8;
     WindowH =  48;
 

@@ -3802,7 +3802,7 @@ void    A_StartDeathCam (objtype *ob)
     if(usedoublebuffering) VW_UpdateScreen();
 
     gamestate.victoryflag = true;
-    unsigned fadeheight = viewsize != 21 ? screenHeight-STATUSLINES : screenHeight;
+    unsigned fadeheight = viewsize != 21 ? screenHeight-STATUSHEIGHT : screenHeight;
     surface_t *fadeSurf = VL_GrabScreen();
     VL_BarScaledCoord (0, 0, screenWidth, fadeheight, bordercol);
     FizzleFade(screenBuffer, fadeSurf, 0, 0, screenWidth, fadeheight, 70, false);

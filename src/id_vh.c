@@ -23,7 +23,7 @@ void VWB_DrawPropString(const char* string)
 
 	font = (fontstruct *) grsegs[STARTFONT+fontnumber];
 	height = font->height;
-	dest += (ylookup[py] + px);
+	dest += ylookup[py * UI_SCALE] + px * UI_SCALE;
 
 	while ((ch = (byte)*string++)!=0)
 	{
@@ -35,13 +35,19 @@ void VWB_DrawPropString(const char* string)
 			{
 				if(source[i*step])
 				{
+#ifdef HIRES
+					byte *row = dest + ylookup[i * 2];
+					row[0] = row[1] = fontcolor;
+					row[bufferPitch] = row[bufferPitch + 1] = fontcolor;
+#else
 					dest[ylookup[i]]=fontcolor;
+#endif
 				}
 			}
 
 			source++;
 			px++;
-			dest++;
+			dest += UI_SCALE;
 		}
 	}
 
@@ -111,17 +117,29 @@ void VWB_Bar (int x, int y, int width, int height, int color)
 
 void VWB_Plot (int x, int y, int color)
 {
+#ifdef HIRES
+    VL_Bar(x, y, 1, 1, color);
+#else
     VW_Plot(x,y,color);
+#endif
 }
 
 void VWB_Hlin (int x1, int x2, int y, int color)
 {
+#ifdef HIRES
+    VL_Bar(x1, y, x2 - x1 + 1, 1, color);
+#else
     VW_Hlin(x1,x2,y,color);
+#endif
 }
 
 void VWB_Vlin (int y1, int y2, int x, int color)
 {
+#ifdef HIRES
+    VL_Bar(x, y1, 1, y2 - y1 + 1, color);
+#else
     VW_Vlin(y1,y2,x,color);
+#endif
 }
 
 

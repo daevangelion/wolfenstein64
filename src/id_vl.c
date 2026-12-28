@@ -17,8 +17,8 @@
 
 boolean fullscreen = true;
 boolean usedoublebuffering = true;
-unsigned screenWidth = 320;
-unsigned screenHeight = 200;
+unsigned screenWidth = 320 * UI_SCALE;
+unsigned screenHeight = 200 * UI_SCALE;
 int      screenBits = 16;
 
 unsigned screenPitch;
@@ -114,6 +114,12 @@ void VL_SetVGAPlaneMode (void)
     int i;
 
     resolution_t res = { .width = screenWidth, .height = screenHeight, .interlaced = INTERLACE_OFF, .overscan_margin = 0.05};
+#ifdef HIRES
+    // Three 512,000-byte display buffers and two 256,000-byte CI8 surfaces
+    // consume about 2 MiB before the sprite cache, game data, and audio.
+    assertf(is_memory_expanded(), "HIRES=1 requires an Expansion Pak");
+    res.interlaced = INTERLACE_HALF;  // 480i timings on NTSC, swap every field
+#endif
     display_init(res, screenBits == 16 ? DEPTH_16_BPP : DEPTH_32_BPP, 3, GAMMA_NONE, FILTERS_RESAMPLE);
 
     memcpy(UncachedUShortAddr(curpal), gamepal, sizeof gamepal);
@@ -474,7 +480,7 @@ void VL_Vlin (int x, int y, int height, int color)
 
 void VL_Bar (int x, int y, int width, int height, int color)
 {
-    VL_BarScaledCoord(x, y,width, height, color);
+    VL_BarScaledCoord(x * UI_SCALE, y * UI_SCALE, width * UI_SCALE, height * UI_SCALE, color);
 }
 
 void VL_BarScaledCoord (int scx, int scy, int scwidth, int scheight, int color)
@@ -570,11 +576,38 @@ void VL_DePlaneVGA (byte *source, int width, int height)
 
 void VL_MemToScreen (byte *source, int width, int height, int x, int y)
 {
-    VL_MemToScreenScaledCoord(source, width, height, x, y);
+    VL_MemToScreenScaledCoord(source, width, height, x * UI_SCALE, y * UI_SCALE);
 }
+
+#ifdef HIRES
+// Coordinates are in framebuffer pixels; the source art is still VGA-sized.
+static void BlitUI2x(const byte *source, int pitch, int width, int height, int x, int y)
+{
+    assert(x >= 0 && x + width * 2 <= screenWidth &&
+           y >= 0 && y + height * 2 <= screenHeight);
+    byte *dest = VL_LockSurface(screenBuffer);
+    dest += ylookup[y] + x;
+    for (int row = 0; row < height; ++row)
+    {
+        byte *next = dest + bufferPitch;
+        for (int col = 0; col < width; ++col)
+        {
+            byte pixel = source[col];
+            dest[2 * col] = dest[2 * col + 1] = pixel;
+            next[2 * col] = next[2 * col + 1] = pixel;
+        }
+        source += pitch;
+        dest = next + bufferPitch;
+    }
+    VL_UnlockSurface(screenBuffer);
+}
+#endif
 
 void VL_MemToScreenScaledCoord (byte *source, int width, int height, int destx, int desty)
 {
+#ifdef HIRES
+    BlitUI2x(source, width, width, height, destx, desty);
+#else
     byte *dest;
     int i, j, sci, scj;
 
@@ -594,6 +627,7 @@ void VL_MemToScreenScaledCoord (byte *source, int width, int height, int destx, 
         }
     }
     VL_UnlockSurface(screenBuffer);
+#endif
 }
 
 /*
@@ -612,6 +646,9 @@ void VL_MemToScreenScaledCoord (byte *source, int width, int height, int destx, 
 void VL_MemToScreenScaledCoord2 (byte *source, int origwidth, int origheight, int srcx, int srcy,
                                 int destx, int desty, int width, int height)
 {
+#ifdef HIRES
+    BlitUI2x(source + srcy * origwidth + srcx, origwidth, width, height, destx, desty);
+#else
     byte *dest;
     int i, j, sci, scj;
 
@@ -632,6 +669,7 @@ void VL_MemToScreenScaledCoord2 (byte *source, int origwidth, int origheight, in
         }
     }
     VL_UnlockSurface(screenBuffer);
+#endif
 }
 
 //==========================================================================

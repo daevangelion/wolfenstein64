@@ -288,8 +288,8 @@ void ControlMovement (objtype *ob)
 
 void StatusDrawPic (unsigned x, unsigned y, unsigned picnum)
 {
-    VWB_DrawPicScaledCoord (((screenWidth-320)/16 + x) * 8,
-        screenHeight-(STATUSLINES-y),picnum);
+    VWB_DrawPicScaledCoord (((screenWidth / UI_SCALE - 320)/16 + x) * 8 * UI_SCALE,
+        screenHeight - (STATUSLINES - y) * UI_SCALE, picnum);
 }
 
 void StatusDrawFace(unsigned picnum)

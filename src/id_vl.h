@@ -4,6 +4,12 @@
 #define __ID_VL_H_
 
 #include "wl_types.h"
+
+#ifdef HIRES
+#define UI_SCALE 2
+#else
+#define UI_SCALE 1
+#endif
 #include <libdragon.h>
 
 // wolf compatability

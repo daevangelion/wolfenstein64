@@ -19,7 +19,7 @@
 
 #define ACTORSIZE       0x4000
 
-#define MAXVIEWWIDTH    320
+#define MAXVIEWWIDTH    (320 * UI_SCALE)
 #define MAXVIEWHEIGHT   200
 #define WALLTILE_W      8
 

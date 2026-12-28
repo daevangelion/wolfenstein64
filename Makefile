@@ -8,11 +8,21 @@ OPTIONS :=
 
 GAME ?= wolf
 RDPVIEW ?= 0
+HIRES ?= 0
 
 ifeq ($(RDPVIEW),1)
 	OPTIONS += RDPVIEW
 else ifneq ($(RDPVIEW),0)
-	$(error RDPVIEW must be 0 or 1)
+    $(error RDPVIEW must be 0 or 1)
+endif
+
+ifeq ($(HIRES),1)
+ifneq ($(RDPVIEW),1)
+    $(error HIRES=1 requires RDPVIEW=1)
+endif
+	OPTIONS += HIRES
+else ifneq ($(HIRES),0)
+    $(error HIRES must be 0 or 1)
 endif
 
 ifdef NOWAIT

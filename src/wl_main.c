@@ -1094,7 +1094,7 @@ boolean SetViewSize (unsigned width, unsigned height)
     else
     {
         viewscreenx = (screenWidth-viewwidth) / 2;
-        viewscreeny = (screenHeight-STATUSLINES-viewheight)/2;
+        viewscreeny = (screenHeight-STATUSHEIGHT-viewheight)/2;
         screenofs = viewscreeny*screenWidth+viewscreenx;
     }
 
@@ -1123,7 +1123,7 @@ void ShowViewSize (int width)
     else if(width == 20)
     {
         viewwidth = screenWidth;
-        viewheight = screenHeight - STATUSLINES;
+        viewheight = screenHeight - STATUSHEIGHT;
         DrawPlayBorder ();
     }
     else
@@ -1144,7 +1144,7 @@ void NewViewSize (int width)
     if(viewsize == 21)
         SetViewSize(screenWidth, screenHeight);
     else if(viewsize == 20)
-        SetViewSize(screenWidth, screenHeight - STATUSLINES);
+        SetViewSize(screenWidth, screenHeight - STATUSHEIGHT);
     else
         SetViewSize(width*16*screenWidth/320, (unsigned) (width*16*HEIGHTRATIO*screenHeight/200));
 }

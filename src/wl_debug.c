@@ -108,7 +108,7 @@ void PictureGrabber (void)
     byte *pixels = VL_LockSurface(screenBuffer);
     usb_write(DATATYPE_HEADER, header, sizeof header);
     usb_write(DATATYPE_SCREENSHOT, pixels,
-        screenBuffer->width * screenBuffer->stride);
+        screenBuffer->height * screenBuffer->stride);
     VL_UnlockSurface(screenBuffer);
 
     CenterWindow (18,2);
@@ -1026,7 +1026,7 @@ void OverheadRefresh (void)
 
 void SetupMapView (void)
 {
-    tilesize = 16;
+    tilesize = 16 * UI_SCALE;
 
 #if TEXTURESHIFT == 8
     tilesize >>= 2;

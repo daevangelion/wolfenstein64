@@ -182,6 +182,7 @@ typedef uint8_t tiletype;
 
 
 #define STATUSLINES     40
+#define STATUSHEIGHT    (STATUSLINES * UI_SCALE)
 
 #define STARTAMMO       8
 

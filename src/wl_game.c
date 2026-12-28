@@ -816,7 +816,7 @@ void DrawPlayBorderSides(void)
 	const int vw = viewwidth;
 	const int vh = viewheight;
 
-	const int h  = sh - STATUSLINES;
+	const int h  = sh - STATUSHEIGHT;
 	const int xl = sw / 2 - vw / 2;
 	const int yl = (h - vh) / 2;
 
@@ -859,24 +859,25 @@ void DrawPlayBorderSides(void)
 
 void DrawStatusBorder (byte color)
 {
-    int statusborderw = (screenWidth-320)/2;
+    const int sw = screenWidth / UI_SCALE, sh = screenHeight / UI_SCALE;
+    const int statusborderw = (sw-320)/2;
 
-    VWB_BarScaledCoord (0,0,screenWidth,screenHeight-(STATUSLINES-3),color);
-    VWB_BarScaledCoord (0,screenHeight-(STATUSLINES-3),
+    VWB_Bar (0,0,sw,sh-(STATUSLINES-3),color);
+    VWB_Bar (0,sh-(STATUSLINES-3),
         statusborderw+8,(STATUSLINES-4),color);
-    VWB_BarScaledCoord (0,screenHeight-2,screenWidth,2,color);
-    VWB_BarScaledCoord (screenWidth-statusborderw-8, screenHeight-(STATUSLINES-3),
+    VWB_Bar (0,sh-2,sw,2,color);
+    VWB_Bar (sw-statusborderw-8, sh-(STATUSLINES-3),
         statusborderw+8,(STATUSLINES-4),color);
 
-    VWB_BarScaledCoord (statusborderw+9, screenHeight-3,
+    VWB_Bar (statusborderw+9, sh-3,
         97, 1, color-1);
-    VWB_BarScaledCoord (statusborderw+106, screenHeight-3,
+    VWB_Bar (statusborderw+106, sh-3,
         161, 1, color-2);
-    VWB_BarScaledCoord (statusborderw+267, screenHeight-3,
+    VWB_Bar (statusborderw+267, sh-3,
         44, 1, color-3);
-    VWB_BarScaledCoord (screenWidth-statusborderw-9, screenHeight-(STATUSLINES-4),
+    VWB_Bar (sw-statusborderw-9, sh-(STATUSLINES-4),
         1, 20, color-2);
-    VWB_BarScaledCoord (screenWidth-statusborderw-9, screenHeight-(STATUSLINES/2-4),
+    VWB_Bar (sw-statusborderw-9, sh-(STATUSLINES/2-4),
         1, 14, color-3);
 }
 
@@ -895,19 +896,20 @@ void DrawPlayBorder (void)
         DrawStatusBorder(bordercol);
     else
     {
-        const int statusborderw = (screenWidth-320)/2;
-        VWB_BarScaledCoord (0, screenHeight-STATUSLINES,
+        const int sw = screenWidth / UI_SCALE, sh = screenHeight / UI_SCALE;
+        const int statusborderw = (sw-320)/2;
+        VWB_Bar (0, sh-STATUSLINES,
             statusborderw+8, STATUSLINES, bordercol);
-        VWB_BarScaledCoord (screenWidth-statusborderw-8, screenHeight-STATUSLINES,
+        VWB_Bar (sw-statusborderw-8, sh-STATUSLINES,
             statusborderw+8, STATUSLINES, bordercol);
     }
 
     if((unsigned) viewheight == screenHeight) return;
 
-    VWB_BarScaledCoord (0,0,screenWidth,screenHeight-STATUSLINES,bordercol);
+    VWB_BarScaledCoord (0,0,screenWidth,screenHeight-STATUSHEIGHT,bordercol);
 
     const int xl = screenWidth/2-viewwidth/2;
-    const int yl = (screenHeight-STATUSLINES-viewheight)/2;
+    const int yl = (screenHeight-STATUSHEIGHT-viewheight)/2;
     VWB_BarScaledCoord (xl,yl,viewwidth,viewheight,0);
 
     if(xl != 0)
@@ -937,7 +939,7 @@ void DrawPlayBorder (void)
 
 void DrawPlayScreen (void)
 {
-    VWB_DrawPicScaledCoord ((screenWidth-320)/2,screenHeight-STATUSLINES,STATUSBARPIC);
+    VWB_DrawPicScaledCoord ((screenWidth-320*UI_SCALE)/2,screenHeight-STATUSHEIGHT,STATUSBARPIC);
     DrawPlayBorder ();
 
     DrawFace ();
@@ -957,8 +959,8 @@ void ShowActStatus()
     int	picnum = STATUSBARPIC - STARTPICS;
     int width = pictable[picnum].width;
     int height = pictable[picnum].height;
-    int destx = (screenWidth-320)/2 + 9;
-    int desty = screenHeight - (height - 4);
+    int destx = (screenWidth-320*UI_SCALE)/2 + 9*UI_SCALE;
+    int desty = screenHeight - (height - 4)*UI_SCALE;
     VL_MemToScreenScaledCoord2(source, width, height, 9, 4, destx, desty, width - 18, height - 7);
 
     ingame = false;
