@@ -992,7 +992,9 @@ void CalcTics (void)
     if(!tics)
     {
         // wait until end of current tic
+        N64_BeginIdle();
         VL_Wait(((lasttimecount + 1) * 100) / 7 - curtime);
+        N64_EndIdle();
         tics = 1;
     }
 

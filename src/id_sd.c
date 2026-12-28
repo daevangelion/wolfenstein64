@@ -752,9 +752,11 @@ void SDL_IMFMusicPlayer(void *ctx, samplebuffer_t *sbuf, int wpos, int len, bool
 
 void SD_Poll(void)
 {
+    uint32_t start = TICKS_READ();
     mixer_try_play();
     for (int i = 0; i < N_CHANNELS; i++)
         channelSoundPos[i].valid = mixer_ch_playing(i);
+    N64_CountAudio(TICKS_READ() - start);
 }
 
 ///////////////////////////////////////////////////////////////////////////

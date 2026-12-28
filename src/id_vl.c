@@ -74,6 +74,7 @@ void VL_WaitVBL(uint32_t a)
 
 void VL_Shutdown (void)
 {
+    N64_WaitPresent();
     rspq_wait();
     surface_free(&storedScreen);
     surface_free(&screenGrab);
@@ -95,6 +96,7 @@ void VL_Shutdown (void)
 
 void VL_ClearScreen(uint8_t c)
 {
+  N64_WaitPresent();
   memset(screenBuffer->buffer, c, screenBuffer->height * screenBuffer->stride);
 }
 
@@ -203,6 +205,7 @@ void VL_FillPalette (int red, int green, int blue)
 
 void VL_SetPalette (const uint16_t *palette, bool forceupdate)
 {
+    N64_WaitPresent();
     memcpy(UncachedUShortAddr(curpal), palette, sizeof curpal);
     if (forceupdate)
         VW_UpdateScreen();
@@ -346,6 +349,7 @@ void VL_FadeIn (int start, int end, uint16_t *palette, int steps)
 
 byte *VL_LockSurface(surface_t *surface)
 {
+  N64_WaitPresent();
   return surface->buffer;
 }
 
@@ -634,6 +638,7 @@ void VL_MemToScreenScaledCoord2 (byte *source, int origwidth, int origheight, in
 
 surface_t *VL_GrabScreen(void)
 {
+    N64_WaitPresent();
     memcpy(screenGrab.buffer, screenBuffer->buffer, screenBuffer->height * screenBuffer->stride);
     return &screenGrab;
 }

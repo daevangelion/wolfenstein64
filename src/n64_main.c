@@ -128,8 +128,98 @@ void N64_SaveConfig(void)
     dma_wait();
 }
 
+// Estimate frame work at 60 Hz, excluding display waits and CalcTics idle
+// time. Audio synthesis follows elapsed time, so normalize its cost too.
+#define PACE_REFRESH     (TICKS_PER_SECOND / 60)
+#define PACE_SLOW        (PACE_REFRESH * 95 / 100)
+#define PACE_FAST        (PACE_REFRESH * 85 / 100)
+#define PACE_FAST_FRAMES 60
+#define PACE_GAP         (TICKS_PER_SECOND / 10)
+
+static uint32_t pace_lastentry, pace_lastexit, pace_audio, pace_idle, pace_average;
+static uint32_t pace_idlestart, pace_idleaudio;
+static int pace_fastframes;
+static bool pace_halfrate;
+
+void N64_CountAudio(uint32_t ticks)
+{
+    pace_audio += ticks;
+}
+
+void N64_BeginIdle(void)
+{
+    pace_idlestart = TICKS_READ();
+    pace_idleaudio = pace_audio;
+}
+
+void N64_EndIdle(void)
+{
+    pace_idle += TICKS_READ() - pace_idlestart;
+    pace_audio = pace_idleaudio;
+}
+
+static void PaceFrame(void)
+{
+    uint32_t now = TICKS_READ();
+    uint32_t period = now - pace_lastentry;
+    uint32_t busy = now - pace_lastexit;
+    uint32_t work = busy - MIN(pace_idle, busy);
+    uint32_t audio = MIN(pace_audio, work);
+    pace_lastentry = now;
+    pace_audio = 0;
+    pace_idle = 0;
+
+    // Ignore loading/menu gaps and calls within the same timer tick.
+    if (!period || period > PACE_GAP)
+    {
+        pace_fastframes = 0;
+        return;
+    }
+
+    uint32_t work60 = work - audio +
+        (uint32_t)((uint64_t)audio * PACE_REFRESH / period);
+    pace_average += ((int32_t)work60 - (int32_t)pace_average) / 8;
+
+    bool halfrate = pace_halfrate;
+    if (pace_average > PACE_SLOW)
+    {
+        halfrate = true;
+        pace_fastframes = 0;
+    }
+    else if (halfrate)
+    {
+        pace_fastframes = pace_average < PACE_FAST ? pace_fastframes + 1 : 0;
+        if (pace_fastframes >= PACE_FAST_FRAMES)
+            halfrate = false;
+    }
+
+    if (halfrate != pace_halfrate)
+    {
+        pace_halfrate = halfrate;
+        display_set_fps_limit(halfrate ? 30 : 0);
+    }
+}
+
+// The RDP reads the CI8 screen and palette asynchronously. CPU writers must
+// wait before reusing either; unrelated CPU work can overlap the blit.
+static volatile bool presentbusy;
+
+static void PresentDone(void *framebuffer)
+{
+    display_show(framebuffer);
+    presentbusy = false;
+}
+
+void N64_WaitPresent(void)
+{
+    while (presentbusy)
+        ;
+}
+
 void Present(surface_t *surface)
 {
+    PaceFrame();
+    N64_WaitPresent();
     surface_t *cur = display_get();
     rdpq_attach_clear(cur, NULL);
     rdpq_set_mode_copy(false);
@@ -139,8 +229,9 @@ void Present(surface_t *surface)
 #ifdef SHOWFPS
     rdpq_text_printf(NULL, FONT_BUILTIN_DEBUG_MONO, 16, 20, "FPS: %f", display_get_fps());
 #endif
-    rdpq_detach_wait();
-    display_show(cur);
+    presentbusy = true;
+    rdpq_detach_cb(PresentDone, cur);
+    pace_lastexit = TICKS_READ();
 }
 
 #define BUFSIZE 4096

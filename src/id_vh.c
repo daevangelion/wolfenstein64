@@ -220,7 +220,7 @@ boolean FizzleFade (surface_t *source, surface_t *target, int x1, int y1,
             return true;
         }
 
-        byte *destptr = target ? target->buffer : NULL;
+        byte *destptr = target ? VL_LockSurface(target) : NULL;
 
         if(destptr != NULL)
         {
