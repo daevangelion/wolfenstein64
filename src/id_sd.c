@@ -32,8 +32,13 @@
 
 #define ORIGSAMPLERATE 7042
 
+// The mixer resamples AdLib output to the audio device's rate.
+#define OPL_RATE 22050
+
 static waveform_t FMGenerator;
 static waveform_t PCGenerator;
+
+static void SDL_OPLResetRing(void);
 
 globalsoundpos channelSoundPos[N_CHANNELS];
 
@@ -534,6 +539,7 @@ SDL_StartAL(void)
     {
         alOut(alEffects, 0);
         SDL_AlSetFXInst(&alZeroInst);
+        SDL_OPLResetRing();
         mixer_ch_play(N_CHANNELS+0, &FMGenerator);
         alStarted = true;
     }
@@ -674,13 +680,11 @@ byte *curAlSound = 0;
 byte *curAlSoundPtr = 0;
 longword curAlLengthLeft = 0;
 int soundTimeCounter = 5;
-int samplesPerMusicTick;
+static int musicTickFrac;
 
-void SDL_IMFMusicPlayer(void *ctx, samplebuffer_t *sbuf, int wpos, int len, bool seeking)
+// Generate AdLib output, advancing music and sound effects at 700 Hz.
+static void SDL_OPLGenerate(int16_t *stream16, int sampleslen)
 {
-    int sampleslen = len;
-    int16_t *stream16 = samplebuffer_append(sbuf, len);
-
     while(1)
     {
         if(numreadysamples)
@@ -746,12 +750,77 @@ void SDL_IMFMusicPlayer(void *ctx, samplebuffer_t *sbuf, int wpos, int len, bool
                 alTimeCount = 0;
             }
         }
-        numreadysamples = samplesPerMusicTick;
+        numreadysamples = OPL_RATE / 700;
+        musicTickFrac += OPL_RATE % 700;
+        if (musicTickFrac >= 700)
+        {
+            musicTickFrac -= 700;
+            numreadysamples++;
+        }
     }
+}
+
+// Spread synthesis over polls instead of doing a whole mixer buffer's work
+// in one frame. Keep at most two 1/25-second buffers of AdLib output queued.
+#define OPLRING_SIZE 2048
+#define OPLRING_LIMIT (OPL_RATE / 25 * 2)
+
+static int16_t oplring[OPLRING_SIZE];
+static unsigned oplringHead, oplringTail;
+static uint32_t oplringClock, oplringFrac;
+
+static void SDL_OPLResetRing(void)
+{
+    oplringHead = oplringTail = 0;
+    oplringClock = TICKS_READ();
+    oplringFrac = 0;
+}
+
+static void SDL_OPLPace(void)
+{
+    uint32_t now = TICKS_READ();
+    uint32_t elapsed = now - oplringClock;
+    uint64_t samples = (uint64_t)elapsed * OPL_RATE + oplringFrac;
+    unsigned due = samples / TICKS_PER_SECOND;
+    oplringClock = now;
+    oplringFrac = samples % TICKS_PER_SECOND;
+
+    unsigned count = MIN(due, OPLRING_LIMIT - (oplringHead - oplringTail));
+    while (count)
+    {
+        unsigned pos = oplringHead % OPLRING_SIZE;
+        unsigned chunk = MIN(count, OPLRING_SIZE - pos);
+        SDL_OPLGenerate(&oplring[pos], chunk);
+        oplringHead += chunk;
+        count -= chunk;
+    }
+}
+
+static void SDL_IMFMusicPlayer(void *ctx, samplebuffer_t *sbuf, int wpos, int len, bool seeking)
+{
+    int16_t *stream16 = samplebuffer_append(sbuf, len);
+    unsigned count = MIN((unsigned)len, oplringHead - oplringTail);
+
+    while (count)
+    {
+        unsigned pos = oplringTail % OPLRING_SIZE;
+        unsigned chunk = MIN(count, OPLRING_SIZE - pos);
+        memcpy(stream16, &oplring[pos], chunk * sizeof(*stream16));
+        stream16 += chunk;
+        oplringTail += chunk;
+        len -= chunk;
+        count -= chunk;
+    }
+
+    // Startup or a delayed poll can leave less than the mixer requests.
+    if (len)
+        SDL_OPLGenerate(stream16, len);
 }
 
 void SD_Poll(void)
 {
+    if (alStarted)
+        SDL_OPLPace();
     mixer_try_play();
     for (int i = 0; i < N_CHANNELS; i++)
         channelSoundPos[i].valid = mixer_ch_playing(i);
@@ -792,9 +861,7 @@ SD_Startup(void)
 
     // Init music
 
-    samplesPerMusicTick = param_samplerate / 700;    // SDL_t0FastAsmService played at 700Hz
-
-    if(YM3812Init(1,3579545,param_samplerate))
+    if(YM3812Init(1,3579545,OPL_RATE))
     {
         printf("Unable to create virtual OPL!!\n");
     }
@@ -811,7 +878,7 @@ SD_Startup(void)
         .channels = 1,
         .name = "IMF",
         .loop_len = 0,
-        .frequency = param_samplerate,
+        .frequency = OPL_RATE,
         .read = SDL_IMFMusicPlayer,
     };
 
