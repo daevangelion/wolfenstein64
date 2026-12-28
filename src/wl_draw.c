@@ -1,6 +1,8 @@
 // WL_DRAW.C
 
 #include "wl_def.h"
+#include "n64_main.h"
+#include "n64_view.h"
 
 
 #include "wl_cloudsky.h"
@@ -74,7 +76,10 @@ byte    *postsourcesky;
 
 // The ray pass records the texture column for each screen column.
 static const byte *postsources[MAXVIEWWIDTH];
-#ifdef USE_SKYWALLPARALLAX
+#ifdef RDPVIEW
+static int32_t postu[MAXVIEWWIDTH];     // continuous texel coordinate, 16.16
+static uint32_t postkey[MAXVIEWWIDTH];  // the hit face (including texture shift)
+#elif defined(USE_SKYWALLPARALLAX)
 static const byte *postskies[MAXVIEWWIDTH];   // where postsources is NULL
 #endif
 
@@ -416,6 +421,24 @@ void ScalePost (void)
     DrawPostTo (vbuf + postx, bufferPitch, postx, postsource);
 }
 
+#ifdef RDPVIEW
+// Plane and orientation identify a flat wall face; a pushwall can shift its
+// texture origin independently of the plane. Keep door identities separate.
+static inline uint32_t WallFace (fixed plane, bool vertical)
+{
+    return ((uint32_t)plane << 8) | (vertical << 7) | (texdelta >> 10);
+}
+
+#define DoorFace(door, vertical) (0x80000000u | ((door) << 1) | (vertical))
+
+static inline void QueueRdpPost (fixed along, bool mirror, uint32_t face)
+{
+    const int32_t u = along * TEXTURESIZE;
+    postsources[pixx] = postsource;
+    postu[pixx] = mirror ? ~u : u;
+    postkey[pixx] = face;
+}
+#else
 static inline void QueuePost (void)
 {
 #ifdef USE_SKYWALLPARALLAX
@@ -428,6 +451,7 @@ static inline void QueuePost (void)
 #endif
     postsources[pixx] = postsource;
 }
+#endif
 
 /*
 ====================
@@ -491,7 +515,11 @@ void HitVertWall (void)
 #endif
     }
 
+#ifdef RDPVIEW
+    QueueRdpPost(yintercept - texdelta, xtilestep == -1, WallFace(xintercept, true));
+#else
     QueuePost ();
+#endif
 }
 
 
@@ -556,7 +584,11 @@ void HitHorizWall (void)
 #endif
     }
 
+#ifdef RDPVIEW
+    QueueRdpPost(xintercept - texdelta, ytilestep != -1, WallFace(yintercept, false));
+#else
     QueuePost ();
+#endif
 }
 
 //==========================================================================
@@ -617,7 +649,11 @@ void HitHorizDoor (void)
         postsource = PM_GetPage(doorpage) + texture;
     }
 
+#ifdef RDPVIEW
+    QueueRdpPost(xintercept - doorposition[doornum], false, DoorFace(doornum, false));
+#else
     QueuePost ();
+#endif
 }
 
 //==========================================================================
@@ -678,7 +714,11 @@ void HitVertDoor (void)
         postsource = PM_GetPage(doorpage) + texture;
     }
 
+#ifdef RDPVIEW
+    QueueRdpPost(yintercept - doorposition[doornum], false, DoorFace(doornum, true));
+#else
     QueuePost ();
+#endif
 }
 
 //==========================================================================
@@ -699,6 +739,7 @@ byte vgaCeiling[]=
 #endif
 };
 
+#ifndef RDPVIEW
 // Draw columns into a small cached strip, then write eight pixels per store
 // to the screen. Restore the strip's ceiling and floor while flushing it.
 typedef uint64_t __attribute__((may_alias)) tilerow_t;
@@ -784,6 +825,101 @@ static void DrawWallTiles (void)
         FlushWallTile (x);
     }
 }
+
+#else
+
+typedef struct
+{
+    const byte *page;
+    int16_t x0, x1;
+} wallrun_t;
+
+static wallrun_t wallruns[MAXVIEWWIDTH];
+
+static inline const byte *PostPage (int x)
+{
+    return postsources[x] - ((postu[x] >> FRACBITS) & (TEXTURESIZE - 1)) * TEXTURESIZE;
+}
+
+// Inverse depth (proportional to height) and u times inverse depth are
+// linear in screen x on a face. Extend by one pixel on the right: x1 is
+// the last ray, and the RDP samples at the left edge of the column.
+static void DrawWallRun (const wallrun_t *run)
+{
+    const int a = run->x0, b = run->x1;
+    const int32_t base = postu[a] & ~((TEXTURESIZE << FRACBITS) - 1);
+    const float hl = wallheight[a] * (1.f / 8);
+    const float ul = (postu[a] - base) * (1.f / (1 << FRACBITS));
+    float hr = hl, ur = ul;
+    if (a != b)
+    {
+        const float hb = wallheight[b] * (1.f / 8);
+        const float ub = (postu[b] - base) * (1.f / (1 << FRACBITS));
+        const float inv = 1.f / (b - a);
+        hr = hb + (hb - hl) * inv;
+        ur = (ub * hb + (ub * hb - ul * hl) * inv) / hr;
+    }
+
+    const float cy = viewscreeny + centery;
+    const float xl = viewscreenx + a, xr = viewscreenx + b + 1;
+    // The CPU scaler samples from the bottom of each pixel instead of
+    // the top. Offset s by one row of texels to approximate that rule.
+    const float sl = (TEXTURESIZE / 2 - 1.f / 64) / hl;
+    const float sr = (TEXTURESIZE / 2 - 1.f / 64) / hr;
+    const float tl[] = { xl, cy - hl, sl,               ul, hl };
+    const float bl[] = { xl, cy + hl, sl + TEXTURESIZE, ul, hl };
+    const float tr[] = { xr, cy - hr, sr,               ur, hr };
+    const float br[] = { xr, cy + hr, sr + TEXTURESIZE, ur, hr };
+    rdpq_triangle(&TRIFMT_TEX, tl, tr, bl);
+    rdpq_triangle(&TRIFMT_TEX, tr, br, bl);
+}
+
+static void DrawWallsRdp (void)
+{
+    int nruns = 0;
+    // Bound the texture-coordinate span to fit the RDP's signed S/T.
+    const int maxspan = 512 << FRACBITS;
+    for (int x = 0; x < viewwidth; )
+    {
+        if (wallheight[x] < 8)
+        {
+            ++x;
+            continue;
+        }
+        const int start = x;
+        const byte *page = PostPage(x);
+        while (++x < viewwidth && wallheight[x] >= 8 &&
+               postkey[x] == postkey[start] &&
+               abs(postu[x] - postu[start]) < maxspan && PostPage(x) == page)
+            ;
+
+        // Insert in page order so we upload each texture only once.
+        int i = nruns++;
+        while (i > 0 && wallruns[i - 1].page > page)
+        {
+            wallruns[i] = wallruns[i - 1];
+            --i;
+        }
+        wallruns[i] = (wallrun_t) { page, start, x - 1 };
+    }
+
+    N64_WaitPresent();
+    N64_ViewFill(vgaCeiling[gamestate.episode * 10 + gamestate.mapon], 0x19);
+    const byte *loaded = NULL;
+    for (int i = 0; i < nruns; ++i)
+    {
+        if (wallruns[i].page != loaded)
+        {
+            loaded = wallruns[i].page;
+            assert(((uintptr_t)loaded & 7) == 0);
+            surface_t tex = surface_make_linear((void *)loaded, FMT_I8, TEXTURESIZE, TEXTURESIZE);
+            rdpq_tex_upload(TILE0, &tex, &(rdpq_texparms_t) { .t.repeats = REPEAT_INFINITE });
+        }
+        DrawWallRun(&wallruns[i]);
+    }
+}
+
+#endif
 
 #if defined(USE_FEATUREFLAGS) && defined(USE_STARSKY)
 /*
@@ -1747,10 +1883,12 @@ void ThreeDRefresh (void)
     mapseen[player->tilex][player->tiley] = true;
 #endif
 
+#ifndef RDPVIEW
     vbuf = VL_LockSurface(screenBuffer);
     if(vbuf == NULL) return;
 
     vbuf += screenofs;
+#endif
 
     Setup3DView ();
 
@@ -1758,6 +1896,9 @@ void ThreeDRefresh (void)
 // Keep map accesses in the ray pass separate from the strip writes.
 //
     CastWallRays ();
+#ifdef RDPVIEW
+    DrawWallsRdp ();
+#else
 #if defined(USE_FEATUREFLAGS) && defined(USE_STARSKY)
     if(GetFeatureFlags() & FF_STARSKY)
     {
@@ -1770,6 +1911,7 @@ void ThreeDRefresh (void)
     else
 #endif
         DrawWallTiles ();
+#endif
 
 #if defined(USE_FEATUREFLAGS) && defined(USE_PARALLAX)
     if(GetFeatureFlags() & FF_PARALLAXSKY)
@@ -1804,8 +1946,10 @@ void ThreeDRefresh (void)
     if(viewsize == 21 && gamestate.weapon != -1)
         ShowActStatus();
 
+#ifndef RDPVIEW
     VL_UnlockSurface(screenBuffer);
     vbuf = NULL;
+#endif
 
 //
 // show screen and time last cycle

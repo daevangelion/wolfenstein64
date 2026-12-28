@@ -105,9 +105,11 @@ void PictureGrabber (void)
     header[2] = screenBuffer->width;
     header[3] = screenBuffer->height;
 
+    byte *pixels = VL_LockSurface(screenBuffer);
     usb_write(DATATYPE_HEADER, header, sizeof header);
-    usb_write(DATATYPE_SCREENSHOT, screenBuffer->buffer,
+    usb_write(DATATYPE_SCREENSHOT, pixels,
         screenBuffer->width * screenBuffer->stride);
+    VL_UnlockSurface(screenBuffer);
 
     CenterWindow (18,2);
     US_PrintCentered ("Screenshot taken");

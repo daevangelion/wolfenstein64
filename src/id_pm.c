@@ -184,6 +184,11 @@ void PM_Startup (void)
     //
     PMPages[ChunksInFile] = page;
 
+#ifdef RDPVIEW
+    // The RDP reads VSWAP wall textures directly from RDRAM.
+    data_cache_hit_writeback(PMPageData, page - PMPageData);
+#endif
+
     free (pageOffsets);
 
     dfs_close (file);

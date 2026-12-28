@@ -1,6 +1,7 @@
 #include "n64_main.h"
 #include "id_us.h"
 #include "wl_def.h"
+#include "n64_view.h"
 #include <usb.h>
 #include <malloc.h>
 
@@ -210,16 +211,28 @@ static void PresentDone(void *framebuffer)
     presentbusy = false;
 }
 
-void N64_WaitPresent(void)
+static void WaitBlit(void)
 {
     while (presentbusy)
         ;
 }
 
+void N64_WaitPresent(void)
+{
+    WaitBlit();
+#ifdef RDPVIEW
+    N64_ViewFinish();
+#endif
+}
+
 void Present(surface_t *surface)
 {
     PaceFrame();
-    N64_WaitPresent();
+    WaitBlit();
+#ifdef RDPVIEW
+    // Keep the view and blit in queue order. The same callback fences both.
+    N64_ViewDetach();
+#endif
     surface_t *cur = display_get();
     rdpq_attach_clear(cur, NULL);
     rdpq_set_mode_copy(false);

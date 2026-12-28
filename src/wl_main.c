@@ -2,6 +2,7 @@
 
 #include <unistd.h>
 #include "wl_def.h"
+#include "n64_view.h"
 #include "wl_atmos.h"
 
 /*
@@ -994,6 +995,9 @@ static void InitGame()
     VH_Startup ();
     IN_Startup ();
     PM_Startup ();
+#ifdef RDPVIEW
+    N64_ViewInit ();
+#endif
     SD_Startup ();
     CA_Startup ();
     US_Startup ();

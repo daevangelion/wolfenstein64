@@ -1,6 +1,7 @@
 // WL_SCALE.C
 
 #include "wl_def.h"
+#include "n64_view.h"
 
 #ifdef USE_SHADING
 #include "wl_shade.h"
@@ -102,6 +103,12 @@ void ScaleLine (int16_t x, int16_t toppix, fixed fracstep, byte *linesrc, byte *
 
 void ScaleShape (int xcenter, int shapenum, int height, uint32_t flags)
 {
+#ifdef RDPVIEW
+    const int scale = height >> 3;
+    (void) flags;
+    if (scale > 0)
+        N64_ViewSprite(shapenum, xcenter - scale, centery - scale, scale, height);
+#else
     int         i;
     compshape_t *shape;
     byte        *linesrc,*linecmds;
@@ -167,6 +174,7 @@ void ScaleShape (int xcenter, int shapenum, int height, uint32_t flags)
             x1++;
         }
     }
+#endif
 }
 
 
@@ -184,6 +192,16 @@ void ScaleShape (int xcenter, int shapenum, int height, uint32_t flags)
 
 void SimpleScaleShape (int xcenter, int shapenum, int height)
 {
+#ifdef RDPVIEW
+    // The debug shape viewer draws with a CPU lock and its own coordinates.
+    if (N64_ViewActive())
+    {
+        const int scale = height >> 1;
+        if (scale > 0)
+            N64_ViewSprite(shapenum, xcenter - scale, centery - scale, scale, 0);
+        return;
+    }
+#endif
     int         i;
     compshape_t *shape;
     byte        *linesrc,*linecmds;

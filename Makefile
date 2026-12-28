@@ -7,6 +7,13 @@ N64_C_AND_CXX_FLAGS += -Wno-error
 OPTIONS :=
 
 GAME ?= wolf
+RDPVIEW ?= 0
+
+ifeq ($(RDPVIEW),1)
+	OPTIONS += RDPVIEW
+else ifneq ($(RDPVIEW),0)
+	$(error RDPVIEW must be 0 or 1)
+endif
 
 ifdef NOWAIT
 	OPTIONS += NOWAIT=true
@@ -65,6 +72,10 @@ SOURCE_FILES := id_ca.c id_in.c id_pm.c id_sd.c id_us.c id_vh.c id_vl.c \
 				wl_parallax.c wl_plane.c wl_play.c wl_scale.c wl_shade.c wl_state.c \
 				wl_text.c wl_utils.c dbopl.cpp n64_main.c
 
+ifeq ($(RDPVIEW),1)
+SOURCE_FILES += n64_view.c
+endif
+
 SOURCE_FILES := $(addprefix $(SOURCE_DIR)/,$(SOURCE_FILES))
 C_SOURCES   := $(filter %.c,$(SOURCE_FILES))
 CPP_SOURCES := $(filter %.cpp,$(SOURCE_FILES))
@@ -76,6 +87,13 @@ assets_conv := $(addprefix filesystem/$(GAME)/,$(assets))
 assets := $(addprefix data/,$(assets))
 
 all: $(ROMNAME).z64
+
+# All game variants share object paths. Rebuild when their defines change.
+$(BUILD_DIR)/.options: FORCE
+	@printf '%s\n' '$(OPTIONS)' > $@.tmp
+	@cmp -s $@.tmp $@ && rm $@.tmp || mv $@.tmp $@
+
+$(OBJECT_FILES): $(BUILD_DIR)/.options
 
 filesystem/$(GAME)/%: data/%
 	@mkdir -p $(dir $@)
@@ -95,4 +113,4 @@ clean:
 
 -include $(OBJECT_FILES:.o=.d)
 
-.PHONY: all clean
+.PHONY: all clean FORCE
